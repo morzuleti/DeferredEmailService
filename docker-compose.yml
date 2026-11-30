@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: email-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: emails
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d emails"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.Api
+    container_name: email-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ConnectionStrings__DefaultConnection=Host=postgres;Database=emails;Username=postgres;Password=postgres
+    ports:
+      - "8081:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.Worker
+    container_name: email-worker
+    environment:
+      - ConnectionStrings__DefaultConnection=Host=postgres;Database=emails;Username=postgres;Password=postgres
+      - Worker__IntervalSeconds=30
+      - Smtp__Host=smtp.gmail.com
+      - Smtp__Port=587
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started # Ждем, пока API применит миграции
+
+volumes:
+  postgres_data:

@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DeferredEmailService.Api/DeferredEmailService.Api.csproj" />
+    <Project Path="src/DeferredEmailService.Shared/DeferredEmailService.Shared.csproj" />
+    <Project Path="src/DeferredEmailService.Worker/DeferredEmailService.Worker.csproj" />
+  </Folder>
+</Solution>

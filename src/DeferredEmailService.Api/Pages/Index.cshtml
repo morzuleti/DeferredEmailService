@@ -1,0 +1,36 @@
+﻿@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Отложенная отправка Email";
+}
+
+<h2>Отложенная отправка Email</h2>
+
+<form method="post">
+    <div class="form-group">
+        <label asp-for="Input.To"></label>
+        <input asp-for="Input.To" class="form-control" />
+        <span asp-validation-for="Input.To" class="text-danger"></span>
+    </div>
+    <div class="form-group">
+        <label asp-for="Input.Subject"></label>
+        <input asp-for="Input.Subject" class="form-control" />
+        <span asp-validation-for="Input.Subject" class="text-danger"></span>
+    </div>
+    <div class="form-group">
+        <label asp-for="Input.Body"></label>
+        <textarea asp-for="Input.Body" class="form-control" rows="5"></textarea>
+        <span asp-validation-for="Input.Body" class="text-danger"></span>
+    </div>
+    <div class="form-group">
+        <label asp-for="Input.ScheduledAt"></label>
+        <input asp-for="Input.ScheduledAt" class="form-control" type="datetime-local" />
+        <span asp-validation-for="Input.ScheduledAt" class="text-danger"></span>
+    </div>
+    <button type="submit" class="btn btn-primary mt-3">Запланировать</button>
+</form>
+
+@if (Model.SuccessMessage != null)
+{
+    <div class="alert alert-success mt-3">@Model.SuccessMessage</div>
+}

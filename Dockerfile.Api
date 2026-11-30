@@ -1,0 +1,15 @@
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
+WORKDIR /src
+COPY ["src/DeferredEmailService.Api/DeferredEmailService.Api.csproj", "DeferredEmailService.Api/"]
+COPY ["src/DeferredEmailService.Shared/DeferredEmailService.Shared.csproj", "DeferredEmailService.Shared/"]
+RUN dotnet restore "DeferredEmailService.Api/DeferredEmailService.Api.csproj"
+COPY src/ .
+WORKDIR "/src/DeferredEmailService.Api"
+RUN dotnet publish -c Release -o /app/publish
+
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
+WORKDIR /app
+COPY --from=build /app/publish .
+ENV ASPNETCORE_URLS=http://+:80
+EXPOSE 80
+ENTRYPOINT ["dotnet", "DeferredEmailService.Api.dll"]
