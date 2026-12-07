@@ -65,7 +65,7 @@ public class IndexModel : PageModel
 
         SuccessMessage = $"Письмо для {email.To} запланировано на {email.ScheduledAt:g} UTC.";
         ModelState.Clear();
-        Input = new EmailInput();
+        Input = new EmailInput() { IdempotencyKey = Guid.NewGuid() };
         return Page();
     }
 
