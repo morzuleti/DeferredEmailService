@@ -3,6 +3,8 @@ using DeferredEmailService.Shared.Models;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using MiniValidation;
+using Npgsql;
+using static IndexModel;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -41,14 +43,33 @@ app.MapPost("/api/emails", async (EmailMessage email, EmailDbContext db) =>
         return Results.ValidationProblem(errors);
     }
 
+    if (email.IdempotencyKey == Guid.Empty)
+        return Results.BadRequest(new { error = "IdempotencyKey is required" });
+
+    var existing = await db.Emails
+        .AsNoTracking()
+        .FirstOrDefaultAsync(e => e.IdempotencyKey == email.IdempotencyKey);
+
+    if (existing != null)
+        return Results.Ok(existing);  
     email.Status = "Pending";
     email.CreatedAt = DateTime.UtcNow;
     email.UpdatedAt = DateTime.UtcNow;
 
     db.Emails.Add(email);
-    await db.SaveChangesAsync();
+    try
+    {
+        await db.SaveChangesAsync();
+    }
+    catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+    {
+        return Results.Conflict(new { error = "Задача с таким ключом уже существует" });
+    }
 
-    return Results.Created($"/api/emails/{email.Id}", email);
+    return Results.Accepted(value:new { email.Id }); 
 });
 
 app.Run();
+
+static bool IsUniqueViolation(DbUpdateException ex)
+    => ex.InnerException is NpgsqlException { SqlState: "23505" };

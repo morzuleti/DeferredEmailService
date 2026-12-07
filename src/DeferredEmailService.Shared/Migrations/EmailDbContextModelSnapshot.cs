@@ -16,7 +16,7 @@ partial class EmailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130133024_AddDataProtectionKeys";
+    public override string LastMigrationId => "20261207084333_IdempotencyAdded";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -35,6 +35,12 @@ partial class EmailDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<int>("AttemptCount")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("AvailableAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("Body")
                     .IsRequired()
                     .HasColumnType("text");
@@ -45,6 +51,12 @@ partial class EmailDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ErrorMessage")
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)");
+
+                b.Property<Guid>("IdempotencyKey")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime?>("LockedUntil")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<DateTime>("ScheduledAt")
                     .HasColumnType("timestamp with time zone");
@@ -68,6 +80,11 @@ partial class EmailDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("IdempotencyKey")
+                    .IsUnique();
+
+                b.HasIndex("Status", "AvailableAt");
 
                 b.HasIndex("Status", "ScheduledAt");
 

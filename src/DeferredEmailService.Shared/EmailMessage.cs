@@ -6,6 +6,15 @@ public class EmailMessage
 {
     public int Id { get; set; }
 
+    [Required]
+    public Guid IdempotencyKey { get; set; }
+
+    public int AttemptCount { get; set; } = 0;
+
+    public DateTime AvailableAt { get; set; } = DateTime.UtcNow;
+
+    public DateTime? LockedUntil { get; set; }
+
     [Required, EmailAddress, MaxLength(255)]
     public string To { get; set; } = string.Empty;
 
