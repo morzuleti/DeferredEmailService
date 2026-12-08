@@ -42,6 +42,7 @@ public class IndexModel : PageModel
             Subject = Input.Subject,
             Body = Input.Body,
             ScheduledAt = Input.ScheduledAt.ToUniversalTime(),
+            AvailableAt = Input.ScheduledAt.ToUniversalTime(),
             Status = "Pending",
             IdempotencyKey = Input.IdempotencyKey,
         };

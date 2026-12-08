@@ -18,10 +18,16 @@ public class EmailDbContext : DbContext, IDataProtectionKeyContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Status).HasConversion<string>();
-            entity.HasIndex(e => new { e.Status, e.ScheduledAt });
             entity.Property(e => e.Status).HasMaxLength(50);
             entity.HasIndex(e => e.IdempotencyKey).IsUnique();
-            entity.HasIndex(e => new { e.Status, e.AvailableAt });
+
+            entity.HasIndex(e => e.AvailableAt)
+                .HasDatabaseName("IX_Emails_Pending_Available")
+                .HasFilter("\"Status\" = 'Pending'");
+
+            entity.HasIndex(e => e.LockedUntil)
+                .HasDatabaseName("IX_Emails_Sending_LockedUntil")
+                .HasFilter("\"Status\" = 'Sending'");
         });
     }
 }

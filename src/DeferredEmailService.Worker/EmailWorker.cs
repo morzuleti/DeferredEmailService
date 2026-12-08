@@ -1,16 +1,18 @@
 using DeferredEmailService.Shared.Data;
 using DeferredEmailService.Shared.Models;
-using MailKit.Net.Smtp;
-using MailKit.Security;
+using DeferredEmailService.Worker.Data;
+using DeferredEmailService.Worker.Services;
 using Microsoft.EntityFrameworkCore;
-using MimeKit;
 
 namespace DeferredEmailService.Worker;
 
 public class EmailWorker : BackgroundService
 {
+    private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
+
     private readonly ILogger<EmailWorker> _logger;
     private readonly IDbContextFactory<EmailDbContext> _dbFactory;
+    private readonly SmtpEmailSender _sender;
     private readonly IConfiguration _config;
 
     public EmailWorker(
@@ -21,141 +23,131 @@ public class EmailWorker : BackgroundService
         _logger = logger;
         _dbFactory = dbFactory;
         _config = config;
+        _sender = new SmtpEmailSender(config);
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        var interval = _config.GetValue<int>("Worker:IntervalSeconds", 30);
-        _logger.LogInformation("Email Worker запущен. Интервал опроса: {Interval} сек.", interval);
+        var interval = _config.GetValue("Worker:IntervalSeconds", 30);
+        var batchSize = _config.GetValue("Worker:BatchSize", 10);
+        var recoveryEvery = _config.GetValue("Worker:RecoveryEveryCycles", 10);
 
-        while (!stoppingToken.IsCancellationRequested)
+        _logger.LogInformation(
+            "EmailWorker started: interval={Interval}s, batch={Batch}, lease={Lease}m",
+            interval, batchSize, LeaseDuration.TotalMinutes);
+
+        var cycle = 0;
+        while (!ct.IsCancellationRequested)
         {
             try
             {
-                await ProcessPendingEmailsAsync(stoppingToken);
+                if (cycle % recoveryEvery == 0)
+                    await RecoverStuckAsync(ct);
+
+                var processed = await ProcessBatchAsync(batchSize, ct);
+                if (processed == 0)
+                    await Task.Delay(TimeSpan.FromSeconds(interval), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                _logger.LogInformation("EmailWorker shutting down gracefully");
+                break;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Ошибка при обработке писем");
+                _logger.LogError(ex, "Worker cycle failed");
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
             }
-
-            try { await Task.Delay(TimeSpan.FromSeconds(interval), stoppingToken); }
-            catch (OperationCanceledException) { break; }
+            cycle++;
         }
     }
 
-    private async Task ProcessPendingEmailsAsync(CancellationToken ct)
+    private async Task<int> ProcessBatchAsync(int batchSize, CancellationToken ct)
     {
-        var emails = await ClaimBatchAsync(10, ct);
+        var claimed = await ClaimBatchAsync(batchSize, ct);
+        if (claimed.Count == 0) return 0;
 
-        if (emails.Count == 0) return;
+        _logger.LogInformation("Claimed {Count} emails", claimed.Count);
 
-        _logger.LogInformation("Найдено {Count} писем для отправки", emails.Count);
-        using var client = new SmtpClient();
-        var smtpPort = _config.GetValue<int>("Smtp:Port", 587);
-        var smtpHost = _config["Smtp:Host"] ?? "smtp.gmail.com";
-        var smtpUser = _config["Smtp:User"];
-        var smtpPass = _config["Smtp:Password"];
-      
-        client.SslProtocols = System.Security.Authentication.SslProtocols.Tls12;
-        try
-        {
-            await client.ConnectAsync(smtpHost, smtpPort, SecureSocketOptions.StartTls, ct);
-            await client.AuthenticateAsync(smtpUser, smtpPass, ct);
-            foreach (var email in emails)
-            {
-                await ProcessAsync(email, client, ct);
-            }
-        }
-        catch (Exception)
-        {
+        foreach (var email in claimed)
+            await SendOneAsync(email, ct);
 
-            throw;
-        }
-        finally
-        {
-            await client.DisconnectAsync(true, ct);
-        }
+        return claimed.Count;
     }
 
-    public async Task SendAsync(EmailMessage email, SmtpClient client, CancellationToken ct)
-    {
-        var message = new MimeMessage();
-        var fromAddress = _config["Smtp:From"] ?? _config["Smtp:User"];
-        message.From.Add(MailboxAddress.Parse(fromAddress!));
-        message.To.Add(MailboxAddress.Parse(email.To));
-        message.Subject = email.Subject;
-        message.Body = new TextPart("plain") { Text = email.Body };
-
-        await client.SendAsync(message, ct);
-    }
-
-    public async Task<List<EmailMessage>> ClaimBatchAsync(int batchSize, CancellationToken ct)
+    private async Task<List<EmailMessage>> ClaimBatchAsync(int batchSize, CancellationToken ct)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-        var claimed = await db.Emails
-            .FromSql($"""
-            SELECT * FROM Emails
-            WHERE Status = 'Pending'
-              AND AvailableAt <= now()
-              AND (LockedUntil IS NULL OR LockedUntil < now())
-              AND ScheduledAt <= now()
-            ORDER BY ScheduledAt
-            LIMIT {batchSize}
-            FOR UPDATE SKIP LOCKED
-            """)
-            .ToListAsync(ct);
-
-        foreach (var m in claimed)
-        {
-            m.Status = "Sending";
-            m.LockedUntil = DateTime.UtcNow.AddMinutes(5);
-            m.UpdatedAt = DateTime.UtcNow;
-        }
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return claimed;
+        return await EmailClaimQuery.ClaimBatchAsync(db, batchSize, LeaseDuration, ct);
     }
 
-    private async Task ProcessAsync(EmailMessage message, SmtpClient client, CancellationToken ct)
+    private async Task SendOneAsync(EmailMessage email, CancellationToken ct)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-
         try
         {
-            await SendAsync(message, client, ct);
-            message.Status = "Sent";
-            message.ErrorMessage = null;
-            message.LockedUntil = null;
-            _logger.LogInformation("Письмо ID={Id} для {To} отправлено", message.Id, message.To);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
+            await _sender.SendAsync(email, ct);
+
+            await using var db = await _dbFactory.CreateDbContextAsync(ct);
+            await db.Emails
+                .Where(e => e.Id == email.Id)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(e => e.Status, "Sent")
+                    .SetProperty(e => e.LockedUntil, (DateTime?)null)
+                    .SetProperty(e => e.UpdatedAt, DateTime.UtcNow)
+                    .SetProperty(e => e.ErrorMessage, (string?)null), ct);
+
+            _logger.LogInformation("Email {Id} → {To} sent", email.Id, email.To);
         }
         catch (Exception ex)
         {
-            message.AttemptCount++;
-            var reason = ex.Message.Length > 1000 ? ex.Message[..1000] : ex.Message;
-
-            if (message.AttemptCount >= _config.GetValue<int>("Worker:MaxAttempts", 5))
-            {
-                message.Status = "Failed";
-                message.ErrorMessage = reason;
-                _logger.LogError(ex, "Письмо ID={Id} исчерпало попытки, перевод в Failed", message.Id);
-            }
-            else
-            {
-                message.Status = "Pending";
-                message.AvailableAt = DateTime.UtcNow.AddMinutes(Math.Pow(2, message.AttemptCount));
-                message.ErrorMessage = reason;
-            }
-            message.LockedUntil = null;
+            await HandleFailureAsync(email, ex, ct);
         }
+    }
 
-        await db.SaveChangesAsync(ct);
+    private async Task HandleFailureAsync(EmailMessage email, Exception ex, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var decision = EmailRetryPolicy.Decide(email, now);
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        await db.Emails
+            .Where(e => e.Id == email.Id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.Status, decision.NextStatus)
+                .SetProperty(e => e.AttemptCount, decision.NewAttemptCount)
+                .SetProperty(e => e.AvailableAt, decision.NextAvailableAt)
+                .SetProperty(e => e.LockedUntil, (DateTime?)null)
+                .SetProperty(e => e.UpdatedAt, now)
+                .SetProperty(e => e.ErrorMessage,
+                    ex.Message.Length > 1000 ? ex.Message[..1000] : ex.Message), ct);
+
+        if (decision.IsExhausted)
+        {
+            _logger.LogError(ex,
+                "Email {Id} → {To} EXHAUSTED after {N} attempts → DeadLetter",
+                email.Id, email.To, decision.NewAttemptCount);
+        }
+        else
+        {
+            var delaySeconds = (int)(decision.NextAvailableAt - now).TotalSeconds;
+            _logger.LogWarning(ex,
+                "Email {Id} → {To} failed (attempt {N}/{Max}), retry in {Delay}s",
+                email.Id, email.To, decision.NewAttemptCount, EmailMessage.MaxAttempts, delaySeconds);
+        }
+    }
+
+    private async Task RecoverStuckAsync(CancellationToken ct)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var recovered = await db.Emails
+            .Where(e => e.Status == "Sending" && e.LockedUntil != null && e.LockedUntil < DateTime.UtcNow)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.Status, "Pending")
+                .SetProperty(e => e.LockedUntil, (DateTime?)null)
+                .SetProperty(e => e.UpdatedAt, DateTime.UtcNow)
+                .SetProperty(e => e.ErrorMessage, "Recovered from expired lease"), ct);
+
+        if (recovered > 0)
+            _logger.LogWarning("Recovered {Count} emails from expired lease", recovered);
     }
 }

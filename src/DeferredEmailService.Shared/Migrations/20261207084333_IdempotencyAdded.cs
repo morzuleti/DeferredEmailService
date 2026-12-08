@@ -23,7 +23,7 @@ public partial class _20261207084333_IdempotencyAdded : Migration
             table: "Emails",
             type: "timestamp with time zone",
             nullable: false,
-            defaultValue: new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified));
+            defaultValueSql: "now()");
 
         migrationBuilder.AddColumn<Guid>(
             name: "IdempotencyKey",

@@ -11,6 +11,8 @@ public class EmailMessage
 
     public int AttemptCount { get; set; } = 0;
 
+    public const int MaxAttempts = 5;
+
     public DateTime AvailableAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? LockedUntil { get; set; }

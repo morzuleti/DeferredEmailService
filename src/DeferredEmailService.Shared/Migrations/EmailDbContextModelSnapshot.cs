@@ -16,7 +16,7 @@ partial class EmailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207084333_IdempotencyAdded";
+    public override string LastMigrationId => "20261207144720_AddRetryAndLeaseFields";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -81,12 +81,16 @@ partial class EmailDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("AvailableAt")
+                    .HasDatabaseName("IX_Emails_Pending_Available")
+                    .HasFilter("\"Status\" = 'Pending'");
+
                 b.HasIndex("IdempotencyKey")
                     .IsUnique();
 
-                b.HasIndex("Status", "AvailableAt");
-
-                b.HasIndex("Status", "ScheduledAt");
+                b.HasIndex("LockedUntil")
+                    .HasDatabaseName("IX_Emails_Sending_LockedUntil")
+                    .HasFilter("\"Status\" = 'Sending'");
 
                 b.ToTable("Emails");
             });

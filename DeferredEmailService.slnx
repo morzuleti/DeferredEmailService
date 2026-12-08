@@ -4,4 +4,7 @@
     <Project Path="src/DeferredEmailService.Shared/DeferredEmailService.Shared.csproj" />
     <Project Path="src/DeferredEmailService.Worker/DeferredEmailService.Worker.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DeferredEmailService.Tests/DeferredEmailService.Tests.csproj" />
+  </Folder>
 </Solution>
