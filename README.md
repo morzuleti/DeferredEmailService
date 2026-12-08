@@ -9,7 +9,7 @@
 
 ---
 
-## TL;DR для рекрутера (30 секунд)
+## TL;DR 
 
 - **Что**: сервис отложенной отправки email на .NET 11 + PostgreSQL + Docker.
 - **Демонстрирует**:
@@ -24,34 +24,6 @@
 - **Trade-offs**: осознанный выбор at-least-once вместо exactly-once, PostgreSQL-очереди вместо RabbitMQ, отказ от MediatR/CQRS (см. ADR).
 
 ---
-
-## Архитектура
-┌─────────────────┐ HTTP POST ┌─────────────────┐
-│ Razor Pages UI │ ─────────────────────► │ Email.Api │
-│ (браузер) │ │ (веб-сервис) │
-└─────────────────┘ └────────┬────────┘
-│ EF Core
-▼
-┌─────────────────┐
-│ PostgreSQL │
-│ (том) │
-│ Emails │
-│ DataProtection │
-└────────┬────────┘
-│ EF Core
-│ (claim + recovery)
-▼
-┌─────────────────┐
-│ Email.Worker │
-│ (BackgroundService)
-└────────┬────────┘
-│ SMTP (MailKit)
-▼
-┌─────────────────┐
-│ Gmail SMTP │
-└─────────────────┘
-
-text
 
 ### Компоненты
 
@@ -252,6 +224,7 @@ docker compose exec postgres psql -U postgres -d emails -c "\d \"Emails\""
 bash
 docker compose exec postgres psql -U postgres -d emails
 sql
+
 -- Очередь
 SELECT "Status", COUNT(*) FROM "Emails" GROUP BY "Status";
 
@@ -265,24 +238,27 @@ SELECT "Id", "To", "LockedUntil" FROM "Emails"
 WHERE "Status" = 'Sending' AND "LockedUntil" < now();
 Testing strategy
 Пирамида
+
 text
         ┌─────────────┐
-        │  Manual     │  ← рекрутер запускает docker compose, тыкает форму
+        │  Manual     │  ← тестер запускает docker compose, тыкает форму
         ├─────────────┤
         │ Integration │  ← Testcontainers: claim, lease, recovery, unique index
         ├─────────────┤
         │   Unit      │  ← EmailRetryPolicy: backoff, dead-letter, границы
         └─────────────┘
 Что покрыто
-Уровень	Что	Файл
-Unit	EmailRetryPolicy.Decide: backoff (4^n * 30), dead-letter после MaxAttempts, джиттер, границы	EmailRetryPolicyTests.cs
-Unit	Контракт IEmailSender (успех / исключение)	EmailWorkerSendTests.cs
-Integration	Claim не берёт будущие письма (AvailableAt > now)	ClaimPatternTests.cs
-Integration	Claim ставит Status = Sending + LockedUntil ≈ now + 5m	ClaimPatternTests.cs
-Integration	Claim не берёт уже занятые письма (lease активен)	ClaimPatternTests.cs
-Integration	Recovery возвращает протухшие Sending в Pending	ClaimPatternTests.cs
-Integration	IdempotencyKey уникален (23505 на дубль)	ClaimPatternTests.cs
+
+Unit	-	EmailRetryPolicy.Decide: backoff (4^n * 30), dead-letter после MaxAttempts, джиттер, границы	EmailRetryPolicyTests.cs
+Unit	-	Контракт IEmailSender (успех / исключение) 
+Integration	-	Claim не берёт будущие письма (AvailableAt > now) 
+Integration -	Claim ставит Status = Sending + LockedUntil ≈ now + 5m	 
+Integration -	Claim не берёт уже занятые письма (lease активен)	 
+Integration	- 	Recovery возвращает протухшие Sending в Pending 
+Integration	- 	IdempotencyKey уникален (23505 на дубль)	 
+
 Что не покрыто (known gaps)
+
 SMTP-интеграция — тесты не ходят в реальный Gmail. IEmailSender мокается в unit. Для полного покрытия — MailHog/Papercut в Testcontainers.
 
 Razor Pages — OnPostAsync (идемпотентность в форме) не покрыт тестами. Можно добавить WebApplicationFactory + HttpClient.
@@ -292,23 +268,31 @@ Docker Compose — не тестируется. docker compose up проверя
 Concurrency — SKIP LOCKED проверяется integration-тестом с одним воркером. Реальная гонка двух воркеров — не покрыта.
 
 Как запустить
+
 bash
+
 # Все тесты
 dotnet test
 
 # Только unit (быстро, без Docker)
+
 dotnet test --filter "FullyQualifiedName~EmailRetryPolicyTests|FullyQualifiedName~EmailWorkerSendTests"
 
 # Только integration (нужен запущенный Docker)
+
 dotnet test --filter "FullyQualifiedName~ClaimPatternTests"
+
 Performance
+
 Оценка пропускной способности
 Параметр	Значение	Комментарий
 Интервал опроса	30 сек	Настраивается Worker__IntervalSeconds
 Batch size	10 писем	Настраивается Worker__BatchSize
 Пропускная способность (1 воркер)	~1200 писем/час	При полной загрузке
 Лимит Gmail	~50 писем/мин на аккаунт	SMTP-квота — узкое место, не БД
+
 С --scale worker=3	~3600 писем/час (линейно)	Упирается в Gmail-квоту
+
 Почему partial index важен
 IX_Emails_Pending_Available индексирует только Pending. Когда в таблице 1M Sent и 100 Pending:
 
@@ -319,17 +303,19 @@ Partial index — 100 строк, ~4 KB.
 Lookup за Pending — микросекунды независимо от общего объёма. Стандартная техника для job queue.
 
 Что бы я сделал в проде (честный список)
-Область	Что	Почему
-Observability	OpenTelemetry вместо ILogger-only	Трейсинг через SMTP-вызовы, метрики в Prometheus/Grafana
-История попыток	Отдельная таблица EmailAttempts	AttemptCount — счётчик; история — для дебага и аудита
-Брокер	SQS / Service Bus при >1000 писем/сек	PostgreSQL-очередь упирается в write-нагрузку
-Секреты	Vault / AWS Secrets Manager	env-переменные видны в docker inspect
-Auth	JWT + привязка писем к пользователю	Сейчас любой может отправить письмо любому
-Rate limiting	AddRateLimiter на /api/emails	DoS / abuse
-HTTPS	Reverse-proxy (nginx/traefik) + Let's Encrypt	Сейчас HTTP, в prod — обязателен TLS
-CI/CD	GitHub Actions: build + test + push в GHCR	Сейчас образы собираются локально
-Алерты	Grafana + Alertmanager на dead-letter rate	Инцидент должен будить дежурного
-Idempotency на получателе	Message-ID в заголовке	При at-least-once дубли можно отфильтровать
+Область		Что		Почему
+Observability - > OpenTelemetry вместо ILogger-only 	Трейсинг через SMTP-вызовы, метрики в Prometheus/Grafana
+История попыток	- > Отдельная таблица EmailAttempts 	AttemptCount — счётчик; история — для дебага и аудита
+Брокер	-> Service Bus при >1000 писем/сек   	 PostgreSQL-очередь упирается в write-нагрузку
+Секреты -> Vault / AWS Secrets Manager  	env-переменные видны в docker inspect
+Auth - > JWT + привязка писем к пользователю    	Сейчас любой может отправить письмо любому
+Rate limiting - > AddRateLimiter на /api/emails   	DoS / abuse
+HTTPS - > Reverse-proxy (nginx/traefik) + Let's Encrypt 	Сейчас HTTP, в prod — обязателен TLS
+CI/CD - > GitHub Actions: build + test + push в GHCR	Сейчас образы собираются локально
+Алерты	Grafana + Alertmanager на dead-letter rate	  Инцидент должен будить дежурного
+Idempotency на получателе	-> Message-ID в заголовке	 При at-least-once дубли можно отфильтровать
+
+
 Требования и запуск
 Требования
 Docker Desktop (с Docker Compose v2)
