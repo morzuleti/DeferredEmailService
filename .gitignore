@@ -1,0 +1,127 @@
+# ============================================
+# .NET / MSBuild
+# ============================================
+**/bin/
+**/obj/
+**/out/
+**/publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.svclog
+*.scc
+*.cache
+*.pidb
+*.log
+.vs/
+.gitignore
+.dockerignore
+
+# ============================================
+# Build results
+# ============================================
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+build/
+bld/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# ============================================
+# Visual Studio 2026
+# ============================================
+.vs/
+*.vsidx
+*.vspscc
+*.vsp
+*.vspx
+*.vspscc
+*.dbml.layout
+*.edmx.diagram
+*.ndproj
+*.njsproj
+.vscode/
+launchSettings.json.bak
+*.tmp
+*.bak
+*.swp
+*.*~
+
+# ============================================
+# Rider / JetBrains (если кто-то откроет)
+# ============================================
+.idea/
+*.sln.iml
+
+# ============================================
+# NuGet
+# ============================================
+*.nupkg
+*.snupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+*.nuget.props
+*.nuget.targets
+project.lock.json
+project.fragment.lock.json
+artifacts/
+.nuget/
+
+# ============================================
+# Entity Framework
+# ============================================
+**/Migrations/*.Designer.cs.bak
+*.edmx
+*.edmx.diagram
+__pycache__/
+
+# ============================================
+# Docker
+# ============================================
+.dockerignore.bak
+docker-compose.override.yml
+docker-compose.*.local.yml
+*.dockerfile.bak
+
+# ============================================
+# Конфигурация с секретами
+# ============================================
+appsettings.Development.json
+appsettings.Local.json
+appsettings.*.local.json
+.env
+.env.*
+!.env.example
+secrets.json
+
+# ============================================
+# OS
+# ============================================
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# ============================================
+# ReSharper
+# ============================================
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+
+# ============================================
+# Прочее
+# ============================================
+*.swp
+*.swo
+*~
+.Trashes

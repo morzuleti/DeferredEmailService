@@ -1,0 +1,39 @@
+**/bin/
+**/obj/
+**/out/
+**/publish/
+**/Debug/
+**/Release/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# VCS
+.git/
+.gitignore
+.gitattributes
+
+# Docker
+docker-compose*.yml
+Dockerfile*
+.dockerignore
+
+appsettings.Development.json
+.env
+.env.*
+!.env.example
+
+README.md
+*.md
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
